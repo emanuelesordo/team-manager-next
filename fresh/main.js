@@ -1296,6 +1296,7 @@ function mountPrematchAI(fixture,prediction,proposal=null,forceRetry=false){
   let notice=host.querySelector('[data-ai-auth-notice]');
   if(!notice){notice=document.createElement('p');notice.dataset.aiAuthNotice='';notice.className='prematch-footnote';host.append(notice)}
   notice.textContent='Accedi per visualizzare il pronostico Gemini: la richiesta AI richiede una sessione autenticata.';
+  const heading=host.querySelector('.prematch-prediction-head h3');if(heading)heading.textContent='Pronostico Gemini · accesso richiesto';
   const simulation=host.closest('[data-prematch-story]')?.querySelector('[data-story-simulation]');
   if(simulation)simulation.textContent='Timeline Gemini disponibile dopo l’accesso.';
   return;
@@ -1327,6 +1328,7 @@ function mountPrematchAI(fixture,prediction,proposal=null,forceRetry=false){
  }
  const output=panel.querySelector('[data-ai-result]');
  const showFailure=message=>{
+  const heading=host.querySelector('.prematch-prediction-head h3');if(heading)heading.textContent='Pronostico Gemini · non disponibile';
   const simulation=host.closest('[data-prematch-story]')?.querySelector('[data-story-simulation]');
   if(!isCurrent())return;
   if(simulation){simulation.innerHTML='<p class="prematch-footnote">Timeline AI non disponibile.</p>';const retry=document.createElement('button');retry.type='button';retry.className='soft-btn';retry.textContent='Riprova Gemini';retry.onclick=()=>mountPrematchAI(fixture,prediction,proposal,true);simulation.append(retry)}
