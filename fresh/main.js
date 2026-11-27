@@ -1290,7 +1290,16 @@ function verifiedRecentForm(fixture){
 }
 function mountPrematchAI(fixture,prediction,proposal=null,forceRetry=false){
  const host=document.querySelector('[data-prematch-prediction="'+CSS.escape(String(fixture.id))+'"]');
- if(!host||!hasSession())return;
+ if(!host)return;
+ if(!hasSession()){
+  host.querySelectorAll('.prematch-summary,.prematch-probabilities,.prematch-footnote').forEach(el=>el.hidden=true);
+  let notice=host.querySelector('[data-ai-auth-notice]');
+  if(!notice){notice=document.createElement('p');notice.dataset.aiAuthNotice='';notice.className='prematch-footnote';host.append(notice)}
+  notice.textContent='Accedi per visualizzare il pronostico Gemini: la richiesta AI richiede una sessione autenticata.';
+  const simulation=host.closest('[data-prematch-story]')?.querySelector('[data-story-simulation]');
+  if(simulation)simulation.textContent='Timeline Gemini disponibile dopo l’accesso.';
+  return;
+ }
  const simulationHost=host.closest('[data-prematch-story]')?.querySelector('[data-story-simulation]');
  const duration=Number(competition(fixture.competition_id)?.minutes_per_period||40)*Number(competition(fixture.competition_id)?.periods||2);
  const requestToken={}; if(simulationHost)simulationHost.__aiRequestToken=requestToken;
@@ -1524,8 +1533,13 @@ async function hydrateMatchPrediction(){
    current.querySelector('h3').textContent='Pronostico Gemini · caricamento';
    current.dataset.ready=signature;
    const story=current.closest('[data-prematch-story]');arrangePrematchStory(story);setupPrematchStory(story);
-   // Every fixture, including opponents' matches, uses the same overview and cached AI forecast.
-   // Wait for the final simulation before requesting Gemini.
+   // Other fixtures do not have a Caselle lineup: start Gemini immediately.
+   // Never make the forecast depend on the timeline container or coach AI.
+   if(!document.querySelector('[data-prematch-lineup="'+CSS.escape(f.id)+'"]')){
+    const simulation=document.querySelector('[data-story-simulation]');
+    if(simulation)simulation.textContent='Generazione timeline Gemini…';
+    mountPrematchAI(f,result);
+   }
   }
   const lineupTarget=document.querySelector('[data-prematch-lineup="'+CSS.escape(f.id)+'"]');
   if(lineupTarget){
@@ -1612,9 +1626,10 @@ async function hydrateMatchPrediction(){
     if(destination)destination.textContent='In attesa della formazione prevista da Gemini…';
    }
   }
-  if(!lineupTarget||(lineupTarget&&!isStaff(staffContext()))){
+  if(lineupTarget&&!isStaff(staffContext())){
    const destination=document.querySelector('[data-story-simulation]');
-   if(destination){destination.textContent='Generazione timeline Gemini…';mountPrematchAI(f,result)}
+   if(destination)destination.textContent='Generazione timeline Gemini…';
+   mountPrematchAI(f,result);
   }
  }catch(error){
   const current=document.querySelector('[data-prematch-prediction]');
