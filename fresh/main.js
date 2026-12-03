@@ -881,6 +881,7 @@ function match(){
   '<section class="match-past-prediction" data-past-prediction="'+E(f.id)+'"><span class="loader"></span><span>Recupero pronostico pre-partita…</span></section>':'';
  const infoContent='<div class="match-info-editor">'+csiReference+reviewAction+pastPredictionSummary+
   '<div class="staff-form-grid">'+infoField('kickoff_at','Data e ora',f.kickoff_at?new Date(f.kickoff_at).toISOString().slice(0,16):'')+
+  (canEditInfo?'<label class="staff-field"><span>Campo censito</span><select data-extra-venue aria-label="Campo censito"><option value="">Seleziona un campo</option>'+ (state.base?.venues||[]).map(v=>'<option value="'+E(v.id)+'"'+(v.name===(f.venue_name||venue)?' selected':'')+'>'+E([v.name,v.city,v.address_line].filter(Boolean).join(' · '))+'</option>').join('')+'</select></label>':'')+
   infoField('venue_name','Campo',f.venue_name||venue)+infoField('venue_address','Indirizzo',f.venue_address||address)+
   (canEditInfo?'<label class="staff-field"><span>Stato</span><select data-extra-status>'+[['scheduled','Programmato'],['live','Live'],['finished','Finale'],['postponed','Rinviata'],['suspended','Sospesa'],['cancelled','Annullata']].map(([key,name])=>'<option value="'+key+'"'+(f.status===key?' selected':'')+'>'+name+'</option>').join('')+'</select></label>':'')+
   kitSelect+'</div></div>';
@@ -2151,6 +2152,15 @@ document.addEventListener('change',async e=>{
    const pl=state.matchData?.players?.find(p=>p.player_id===e.target.dataset.unusedPlayer);if(pl)pl.unused_sub_reason=e.target.value||null;
    toast('Motivo salvato')}
   catch(err){toast('Motivo non salvato: '+err.message)}
+  return;
+ }
+ if(e.target.matches('[data-extra-venue]')){
+  const f=resolveMatch().fixture;
+  const v=(state.base?.venues||[]).find(v=>String(v.id)===e.target.value);
+  if(!f||!v||state.identity?.role?.role!=='admin')return;
+  const changes={venue_name:v.name,venue_address:[v.address_line,[v.city,v.province?'('+v.province+')':''].filter(Boolean).join(' ')].filter(Boolean).join(', ')||null};
+  try{await adminWrite('app_competition_fixtures','PATCH',changes,{id:f.id});Object.assign(f,changes);render();toast('Campo aggiornato')}
+  catch(error){render();toast('Campo non salvato: '+error.message)}
   return;
  }
  if(e.target.matches('[data-extra-field]')){
