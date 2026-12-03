@@ -425,6 +425,7 @@ export function adminPage(ctx){
  if(memory.area==='fixtures'){
   const own=fixtures.filter(x=>ctx.involvesTeam(x,base.team));
   const f=idOf(own,S.fixtures);
+  const venueSelector=selection('registered_venue','Campo censito',[['','Inserimento manuale'],...venues.map(v=>[v.id,[v.name,v.city,v.address_line].filter(Boolean).join(' · ')])],'');
   const local=f?.kickoff_at?new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(f.kickoff_at)).replace(' ','T'):'';
   form=wrapForm('fixtures','Calendario e risultati',
    selectExisting('fixtures',own.map(f=>({...f,name:(f.is_test?'[TEST] ':'')+f.home_team+' – '+f.away_team+' · '+(f.round_no??'')})),'name')+
@@ -435,9 +436,9 @@ export function adminPage(ctx){
     selection('home_club_id','Squadra di casa',[[t.id,t.name],...opps.map(o=>[o.id,o.name])],t.id)+
     selection('away_club_id','Ospite',[[t.id,t.name],...opps.map(o=>[o.id,o.name])],opps[0]?.id)+
     input('kickoff_at','Data e ora (Italia)','', 'datetime-local','required')+
-    input('venue_name','Campo','')+input('venue_address','Indirizzo','')+'</div>':
+    venueSelector+input('venue_name','Campo','')+input('venue_address','Indirizzo','')+'</div>':
    '<div class="staff-form-grid">'+input('kickoff_at','Data e ora',local,'datetime-local','required')+
-   input('venue_name','Campo',f.venue_name||'')+
+   venueSelector+input('venue_name','Campo',f.venue_name||'')+
    input('venue_address','Indirizzo',f.venue_address||'')+
    input('home_score','Gol casa',f.home_score??'','number','min="0" max="99"')+
    input('away_score','Gol ospite',f.away_score??'','number','min="0" max="99"')+
@@ -1208,6 +1209,15 @@ export async function staffClick(e,button,ctx){
 }
 export function staffSelect(element,ctx){
  if(!isStaff(ctx))return false;
+ if(element.name==='registered_venue'){
+  const v=(ctx.state.base?.venues||[]).find(v=>String(v.id)===element.value);
+  const form=element.closest('form');
+  if(v&&form){
+   form.elements.namedItem('venue_name').value=v.name||'';
+   form.elements.namedItem('venue_address').value=[v.address_line,[v.city,v.province?'('+v.province+')':''].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  }
+  return true;
+ }
  const key=element.dataset.staffSelect;if(!key)return false;
  memory.selected[key]=element.value;ctx.render();return true;
 }
