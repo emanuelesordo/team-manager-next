@@ -38,7 +38,7 @@ import {preMatchPredictionContainer,renderPreMatchPrediction} from './pre-match-
 import {renderSimulatedTimeline} from './pre-match-simulation.js?v=20261019tacticalfit1';
 import {saveTimelinePoster} from './pre-match-poster.js?v=20261019minutes2';
 import {buildHypotheticalLineup,renderLineupComparison} from './pre-match-lineup.js?v=20261019story1';
-import {mountCoachAI} from './coach-ai-lineup.js?v=20261203members1';
+import {mountCoachAI} from './coach-ai-lineup.js?v=20261203shared2';
 import {postmatchAIContainer,installPostmatchAI} from './postmatch-ai.js?v=20261108';
 
 const $=s=>document.querySelector(s);
@@ -1309,7 +1309,7 @@ function mountPrematchAI(fixture,prediction,proposal=null,forceRetry=false){
  const pendingFields=host.querySelectorAll('.prematch-summary,.prematch-probabilities,.prematch-footnote');
  pendingFields.forEach(el=>el.hidden=true);
  const context={
-  timelineInstruction:'Genera autonomamente uno scenario cronologico coerente con il tuo pronostico, con minuti assoluti, squadra home/away, tipo gol e motivazione. Nessuna sequenza algoritmica vincolante. I gol devono coincidere con homeGoals e awayGoals. Includi sostituzioni realistiche (kind: cambio, playerIn e playerOut, oppure entrambi i nomi in reason), cartellini e altre fasi pertinenti. Rispetta massimo 7 cambi in 3 sessioni oltre intervallo per Caselle, non inventare nomi avversari. Usa lo storico e la formazione prevista.',
+  timelineInstruction:'Genera autonomamente uno scenario cronologico coerente con il tuo pronostico, con minuti assoluti, squadra home/away, tipo gol e motivazione. Nessuna sequenza algoritmica vincolante. I gol devono coincidere con homeGoals e awayGoals. Includi sostituzioni realistiche (kind: cambio, playerIn e playerOut, oppure entrambi i nomi in reason), cartellini e altre fasi pertinenti. Rispetta massimo 7 sostituzioni per Caselle senza limite di sessioni. Per ogni gol indica marcatore, eventuale assist plausibile e autore dell’autogol se pertinente; non inventare nomi avversari. Per ogni sostituzione indica entrante, uscente e motivazione legata al risultato parziale, alla fatica o alla tattica. Verifica che marcatori e assistenti siano in campo, che gli entranti siano disponibili e che nessun giocatore superi i limiti di minutaggio. Considera quantità, qualità e copertura dei ruoli della panchina. Se esiste una previsione precedente, mantieni risultato, descrizioni ed eventi ancora coerenti, cambiando soltanto quanto giustificato dalle nuove disponibilità. Usa lo storico e la formazione prevista.',
   duration,
   fixture:{home:fixture.home_team,away:fixture.away_team,kickoff:fixture.kickoff_at},
   scorelines:prediction?.probabilities?.topScorelines,
@@ -1472,6 +1472,8 @@ function mountPrematchAI(fixture,prediction,proposal=null,forceRetry=false){
    }
    // Only an actual change in finished results, confirmed timeline events or
    // persisted match callups reaches this point. Repeated page views use cache.
+   if(!isStaff(staffContext())){if(saved?.forecast){aiMemo.set(id,{...saved,fingerprint});return;}throw Error('In attesa della previsione condivisa dello staff');}
+   if(saved?.forecast)context.previousForecast={forecast:saved.forecast,analysis:saved.analysis};
    const generated=await prematchAIReport(id,'generate',context,fingerprint);
    aiMemo.set(id,{...generated,fingerprint,analysis:generated?.analysis||null});
    localStorage.removeItem(failedKey);
