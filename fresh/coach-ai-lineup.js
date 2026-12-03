@@ -39,7 +39,7 @@ export async function coachFingerprint(payload){
  return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');
 }
 /** Render a non-blocking advisor. The algorithmic XI always remains visible. */
-export function mountCoachAI(host,{fixture,model,data,availability,request,onSelection=()=>{}}){
+export function mountCoachAI(host,{fixture,model,data,availability,request,readOnly=false,onSelection=()=>{}}){
  if(!host||!fixture||!model)return;
  const old=host.querySelector('[data-coach-ai]');
  old?.remove();
@@ -59,7 +59,7 @@ export function mountCoachAI(host,{fixture,model,data,availability,request,onSel
  let busy=false;
  const renderResult=result=>{
   const proposal=evidence.proposals.find(p=>p.id===String(result.selectedId));
-  if(!proposal){line.textContent='Risposta Gemini non compatibile con le proposte attuali.';retry.hidden=false;return}
+  if(!proposal){line.textContent='Risposta Gemini non compatibile con le proposte attuali.';retry.hidden=readOnly;return}
   const selected=(model.proposals||[]).find(p=>String(p.rank)===proposal.id);
   if(!selected)return;
   onSelection(selected,result);
@@ -77,6 +77,7 @@ export function mountCoachAI(host,{fixture,model,data,availability,request,onSel
    if(!force){
     const saved=await request(fixture.id,'read');
     if(saved?.fingerprint===fingerprint&&saved?.status==='success'&&saved.result){renderResult(saved.result);return}
+    if(readOnly){line.textContent='In attesa della previsione AI dello staff.';return}
    }
    const response=await request(fixture.id,'generate',evidence,fingerprint,force);
    if(response?.status==='success'&&response.result)renderResult(response.result);
@@ -84,7 +85,7 @@ export function mountCoachAI(host,{fixture,model,data,availability,request,onSel
    else throw Error(response?.error||'Analisi Gemini non disponibile');
   }catch(error){
    line.textContent='Gemini non disponibile: '+String(error.message||error)+'. La formazione algoritmica resta valida.';
-   retry.hidden=false;
+   retry.hidden=readOnly;
   }finally{busy=false;retry.disabled=false}
  };
  retry.addEventListener('click',()=>run(true));
