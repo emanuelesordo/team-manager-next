@@ -76,7 +76,8 @@ export function mountCoachAI(host,{fixture,model,data,availability,request,readO
    const fingerprint=await coachFingerprint(evidence);
    if(!force){
     const saved=await request(fixture.id,'read');
-    if(saved?.fingerprint===fingerprint&&saved?.status==='success'&&saved.result){renderResult(saved.result);return}
+    if(saved?.fingerprint===fingerprint&&saved.result){renderResult(saved.result);return}
+    if(readOnly&&saved?.result?.sharedProposal){onSelection(saved.result.sharedProposal,saved.result);line.textContent='Formazione condivisa · '+(saved.result.reason||'Previsione dello staff');return}
     if(readOnly){line.textContent='In attesa della previsione AI dello staff.';return}
    }
    const response=await request(fixture.id,'generate',evidence,fingerprint,force);
