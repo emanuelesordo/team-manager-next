@@ -56,8 +56,10 @@ export function mountCoachAI(host,{fixture,model,data,availability,request,readO
   return;
  }
  if(!readOnly&&!evidence.proposals.length){line.textContent='Nessun undici completo disponibile per la previsione AI.';return}
- let busy=false;
+ let busy=false,lastValid=null;
+ const showSaved=(result,stale=false)=>{if(!result?.sharedProposal)return false;lastValid=result;onSelection(result.sharedProposal,result);line.innerHTML='<b>'+escape(result.sharedProposal.formation||'Formazione condivisa')+'</b><p>'+escape(result.reason||'')+'</p>'+(stale?'<small>⚠ Dati variati · Formazione da aggiornare</small>':'');retry.hidden=readOnly||!stale;return true};
  const renderResult=result=>{
+  if(showSaved(result))return;
   const proposal=evidence.proposals.find(p=>p.id===String(result.selectedId));
   if(!proposal){line.textContent='Risposta Gemini non compatibile con le proposte attuali.';retry.hidden=readOnly;return}
   const selected=(model.proposals||[]).find(p=>String(p.rank)===proposal.id);
@@ -74,17 +76,19 @@ export function mountCoachAI(host,{fixture,model,data,availability,request,readO
   line.textContent='Analisi cronologica delle formazioni in corso…';
   try{
    const fingerprint=await coachFingerprint(evidence);
-   if(!force){
+   {
     const saved=await request(fixture.id,'read');
-    if(saved?.fingerprint===fingerprint&&saved.result?.sharedProposal){renderResult(saved.result);return}
-    if(readOnly&&saved?.result?.sharedProposal){onSelection(saved.result.sharedProposal,saved.result);line.textContent='Formazione condivisa · '+(saved.result.reason||'Previsione dello staff');return}
+    if(saved?.result?.sharedProposal){lastValid=saved.result;showSaved(lastValid,saved.fingerprint!==fingerprint||force);}
+    if(!force&&saved?.fingerprint===fingerprint&&saved.result?.sharedProposal){renderResult(saved.result);return}
+    if(readOnly&&lastValid)return
     if(readOnly){line.textContent='In attesa della previsione AI dello staff.';return}
    }
    const response=await request(fixture.id,'generate',evidence,fingerprint,force);
    if(response?.status==='success'&&response.result)renderResult(response.result);
-   else if(response?.status==='insufficient')line.textContent=response.error||'Storico insufficiente.';
+   else if(response?.status==='insufficient'){if(!showSaved(lastValid,true))line.textContent=response.error||'Storico insufficiente.';}
    else throw Error(response?.error||'Analisi Gemini non disponibile');
   }catch(error){
+   if(showSaved(lastValid,true))return;
    line.textContent='Gemini non disponibile: '+String(error.message||error)+'. La formazione algoritmica resta valida.';
    retry.hidden=readOnly;
   }finally{busy=false;retry.disabled=false}
