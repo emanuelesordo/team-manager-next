@@ -29,7 +29,7 @@ export function buildCoachEvidence({fixture,model,data,availability={}}){
    venue:match.home_away||null,homeScore:match.home_score,awayScore:match.away_score});
  }
  const proposals=(model.proposals||[model]).filter(p=>!p.duplicate&&p.players?.length===11)
-  .map(p=>({id:String(p.rank),formation:String(p.formation),players:p.players.map(x=>({id:String(x.player_id),slot:x.slot,role:x.targetRole||x.role}))}));
+  .map(p=>({id:String(p.rank),formation:String(p.formation),snapshot:{...p,players:p.players.map(x=>({...x}))},players:p.players.map(x=>({id:String(x.player_id),slot:x.slot,role:x.targetRole||x.role}))}));
  return {target:{kickoff:fixture.kickoff_at,home:fixture.home_team,away:fixture.away_team,
   available:ids(model.availablePlayerIds||[]),overrides:availability},history:history.slice(-45),proposals};
 }
@@ -51,11 +51,11 @@ export function mountCoachAI(host,{fixture,model,data,availability,request,readO
  host.prepend(panel);
  const line=panel.querySelector('[data-coach-ai-state]'),retry=panel.querySelector('[data-coach-ai-retry]');
  const evidence=buildCoachEvidence({fixture,model,data,availability});
- if(!evidence||evidence.history.length<3){
+ if(!readOnly&&(!evidence||evidence.history.length<3)){
   line.textContent='Storico insufficiente: servono almeno 3 partite con titolari e disponibili registrati. Il confronto algoritmico resta disponibile.';
   return;
  }
- if(!evidence.proposals.length){line.textContent='Nessun undici completo disponibile per la previsione AI.';return}
+ if(!readOnly&&!evidence.proposals.length){line.textContent='Nessun undici completo disponibile per la previsione AI.';return}
  let busy=false;
  const renderResult=result=>{
   const proposal=evidence.proposals.find(p=>p.id===String(result.selectedId));
@@ -76,7 +76,7 @@ export function mountCoachAI(host,{fixture,model,data,availability,request,readO
    const fingerprint=await coachFingerprint(evidence);
    if(!force){
     const saved=await request(fixture.id,'read');
-    if(saved?.fingerprint===fingerprint&&saved.result){renderResult(saved.result);return}
+    if(saved?.fingerprint===fingerprint&&saved.result?.sharedProposal){renderResult(saved.result);return}
     if(readOnly&&saved?.result?.sharedProposal){onSelection(saved.result.sharedProposal,saved.result);line.textContent='Formazione condivisa · '+(saved.result.reason||'Previsione dello staff');return}
     if(readOnly){line.textContent='In attesa della previsione AI dello staff.';return}
    }
