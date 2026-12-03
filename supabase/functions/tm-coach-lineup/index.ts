@@ -73,15 +73,17 @@ Deno.serve(async(req:Request)=>{
  const prompt='Sei un analista delle abitudini decisionali di un allenatore di calcio amatoriale. Analizza cronologicamente solo le partite precedenti. Non interpretare un assente come scelta tecnica, non inventare disponibilità storiche, non usare risultati successivi alla data della partita. Devi SELEZIONARE ESCLUSIVAMENTE uno degli id delle proposte ricevute, motivandolo con frequenza dei titolari, sistema di gioco, rotazioni, precedenti contro avversari comparabili, assenze e continuità. Non inventare giocatori. JSON obbligatorio: {"selectedId":"id","reason":"testo italiano sintetico","signals":["massimo 4 motivi"],"confidence":"bassa|media|alta"}. La confidence è qualitativa. I dati dei match sono una sequenza temporale; evita causalità non supportata.';
  const body={contents:[{parts:[{text:prompt+'\nDATI:\n'+JSON.stringify({target:payload.target,history:evidence,proposals})}]}],generationConfig:{responseMimeType:'application/json',temperature:0.2}};
  let failure='Errore Gemini',status=503;
- for(let attempt=0;attempt<3;attempt++){
+ const models=['gemini-3.1-flash-lite','gemini-3.5-flash-lite','gemini-3.8-flash'];
+ for(let attempt=0;attempt<models.length;attempt++){
+  const model=models[attempt];
   try{
-   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key='+encodeURIComponent(apiKey),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
-   if(!response.ok){status=response.status;failure='Gemini HTTP '+status;if(status===429||![500,502,503,504].includes(status))break;if(attempt<2)await delay(800*(attempt+1)**2);continue}
+   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent?key='+encodeURIComponent(apiKey),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+   if(!response.ok){status=response.status;failure='Gemini HTTP '+status;if(![404,429,500,502,503,504].includes(status))break;if(attempt<2)await delay(800*(attempt+1)**2);continue}
    const data=await response.json(),raw=data?.candidates?.[0]?.content?.parts?.map((p:any)=>p.text||'').join('')||'';
    const result=JSON.parse(raw);
    if(!proposals.some((p:any)=>p.id===result.selectedId))throw Error('Gemini ha restituito una formazione non valida');
    const chosen=proposals.find((p:any)=>p.id===result.selectedId); const snapshot=payload.proposals.find((p:any)=>String(p.id)===result.selectedId)?.snapshot; const sharedProposal=snapshot&&Array.isArray(snapshot.players)&&snapshot.players.length===chosen.players.length&&snapshot.players.every((p:any,i:number)=>String(p.player_id)===chosen.players[i].id)?snapshot:null;
-   const clean={sharedProposal,selectedId:result.selectedId,reason:String(result.reason||'').slice(0,1000),signals:Array.isArray(result.signals)?result.signals.slice(0,4).map((v:any)=>String(v).slice(0,220)):[],confidence:['bassa','media','alta'].includes(result.confidence)?result.confidence:'bassa',sampleSize:evidence.length};
+   const clean={model,sharedProposal,selectedId:result.selectedId,reason:String(result.reason||'').slice(0,1000),signals:Array.isArray(result.signals)?result.signals.slice(0,4).map((v:any)=>String(v).slice(0,220)):[],confidence:['bassa','media','alta'].includes(result.confidence)?result.confidence:'bassa',sampleSize:evidence.length};
    await save({fingerprint,status:'success',result:clean,last_error:null,retry_after:null});
    return respond({status:'success',result:clean,cached:false});
   }catch(error){failure=String((error as Error).message);if(attempt<2)await delay(500*(attempt+1)**2)}
