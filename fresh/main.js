@@ -38,7 +38,7 @@ import {preMatchPredictionContainer,renderPreMatchPrediction} from './pre-match-
 import {renderSimulatedTimeline} from './pre-match-simulation.js?v=20261019tacticalfit1';
 import {saveTimelinePoster} from './pre-match-poster.js?v=20261019minutes2';
 import {buildHypotheticalLineup,renderLineupComparison} from './pre-match-lineup.js?v=20261019story1';
-import {mountCoachAI} from './coach-ai-lineup.js?v=20261106coach1';
+import {mountCoachAI} from './coach-ai-lineup.js?v=20261203members1';
 import {postmatchAIContainer,installPostmatchAI} from './postmatch-ai.js?v=20261108';
 
 const $=s=>document.querySelector(s);
@@ -1545,7 +1545,7 @@ async function hydrateMatchPrediction(){
   }
   const lineupTarget=document.querySelector('[data-prematch-lineup="'+CSS.escape(f.id)+'"]');
   if(lineupTarget){
-   if(!isStaff(staffContext()))lineupTarget.innerHTML='<div class="prematch-lineup-empty">Formazione ipotetica disponibile allo staff.</div>';
+   if(!mayEditCallups(staffContext()))lineupTarget.innerHTML='<div class="prematch-lineup-empty">Formazione ipotetica disponibile ai membri della squadra.</div>';
    else{
     const operational=resolveMatch().operational;
     const kits=collectionForClub(team()||{});
@@ -1624,11 +1624,11 @@ async function hydrateMatchPrediction(){
      destination.innerHTML='<p class="prematch-footnote">Generazione timeline Gemini…</p>';
      mountPrematchAI(f,adjustedPrediction,proposal);
     };
-    mountCoachAI(lineupTarget,{fixture:f,model,data:{...lineupData,teamId:team()?.id},availability:readPrematchAvailability(f.id),request:coachLineupAI,onSelection:(selected)=>{if(!comparison.isConnected)return;comparison.innerHTML=renderLineupComparison(selected,best,E);updateSimulation(selected)}});
+    mountCoachAI(lineupTarget,{fixture:f,model,data:{...lineupData,teamId:team()?.id},availability:readPrematchAvailability(f.id),request:coachLineupAI,readOnly:!isStaff(staffContext()),onSelection:(selected)=>{if(!comparison.isConnected)return;comparison.innerHTML=renderLineupComparison(selected,best,E);updateSimulation(selected)}});
     if(destination)destination.textContent='In attesa della formazione prevista da Gemini…';
    }
   }
-  if(lineupTarget&&!isStaff(staffContext())){
+  if(lineupTarget&&!mayEditCallups(staffContext())){
    const destination=document.querySelector('[data-story-simulation]');
    if(destination)destination.textContent='Generazione timeline Gemini…';
    mountPrematchAI(f,result);
