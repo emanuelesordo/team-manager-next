@@ -38,7 +38,7 @@ import {preMatchPredictionContainer,renderPreMatchPrediction} from './pre-match-
 import {renderSimulatedTimeline} from './pre-match-simulation.js?v=20261019tacticalfit1';
 import {saveTimelinePoster} from './pre-match-poster.js?v=20261019minutes2';
 import {buildHypotheticalLineup,renderLineupComparison} from './pre-match-lineup.js?v=20261019story1';
-import {mountCoachAI} from './coach-ai-lineup.js?v=20261203shared2';
+import {mountCoachAI} from './coach-ai-lineup.js?v=20261203fallback1';
 import {postmatchAIContainer,installPostmatchAI} from './postmatch-ai.js?v=20261108';
 
 const $=s=>document.querySelector(s);
@@ -1329,6 +1329,12 @@ function mountPrematchAI(fixture,prediction,proposal=null,forceRetry=false){
  }
  const output=panel.querySelector('[data-ai-result]');
  const showFailure=message=>{
+  if(!isCurrent())return;
+  const previous=aiMemo.get(String(fixture.id));
+  if(previous?.forecast&&!previous.invalidFallback){
+   previous.invalidFallback=true;try{renderAI(previous)}finally{delete previous.invalidFallback}
+   output.insertAdjacentHTML('beforeend','<small style="display:block;margin-top:8px">⚠ Dati variati · Analisi da aggiornare</small>'+(isStaff(staffContext())?' <button type="button" class="soft-btn" data-ai-retry>Riprova Gemini</button>':''));return;
+  }
   const heading=host.querySelector('.prematch-prediction-head h3');if(heading)heading.textContent='Pronostico Gemini · non disponibile';
   const simulation=host.closest('[data-prematch-story]')?.querySelector('[data-story-simulation]');
   if(!isCurrent())return;
@@ -1460,6 +1466,7 @@ function mountPrematchAI(fixture,prediction,proposal=null,forceRetry=false){
  const failedKey='tm-ai-error-packed-v2-'+id;
  let failure=null;try{failure=JSON.parse(localStorage.getItem(failedKey)||'null')}catch{}
  if(!forceRetry&&failure?.fingerprint===fingerprint&&Date.now()<failure.until){
+  try{const saved=await prematchAIReport(id,'read');if(saved?.forecast)aiMemo.set(id,saved)}catch{}
   showFailure(failure.message||'Analisi temporaneamente non disponibile');
   return;
  }
@@ -1468,12 +1475,13 @@ function mountPrematchAI(fixture,prediction,proposal=null,forceRetry=false){
  const job=(async()=>{
   try{
    const saved=await prematchAIReport(id,'read');
+   if(saved?.forecast)aiMemo.set(id,saved);
    if(!forceRetry&&saved?.fingerprint===fingerprint&&saved.forecast){
     aiMemo.set(id,{...saved,fingerprint});return;
    }
    // Only an actual change in finished results, confirmed timeline events or
    // persisted match callups reaches this point. Repeated page views use cache.
-   if(!isStaff(staffContext())){if(saved?.forecast){aiMemo.set(id,{...saved,fingerprint});return;}throw Error('In attesa della previsione condivisa dello staff');}
+   if(!isStaff(staffContext())){if(saved?.forecast){showFailure('Dati variati');return;}throw Error('In attesa della previsione condivisa dello staff');}
    if(saved?.forecast)context.previousForecast={forecast:saved.forecast,analysis:saved.analysis};
    const generated=await prematchAIReport(id,'generate',context,fingerprint);
    aiMemo.set(id,{...generated,fingerprint,analysis:generated?.analysis||null});
@@ -1481,7 +1489,7 @@ function mountPrematchAI(fixture,prediction,proposal=null,forceRetry=false){
   }catch(error){
    const message='Analisi AI non aggiornata: '+(error.message||error);
    // An HTTP error is never a forecast: do not memoize it as a successful response.
-   aiMemo.delete(id);
+   // Preserve the last successful forecast on request failure.
    const temporary=/\b503\b|high demand|temporar|unavailable/i.test(message);
    try{localStorage.setItem(failedKey,JSON.stringify({fingerprint,until:Date.now()+(temporary?2:10)*60*1000,message}))}catch{}
    if(panel.isConnected)showFailure(message);
