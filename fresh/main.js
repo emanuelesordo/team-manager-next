@@ -7,7 +7,7 @@ import {monthIndex,renderMonthCalendar,opponentAdjustedResults,renderPointsTrend
 import {clubPage,personalPanel} from './ui-extensions.js?clubs=20261003id';
 import {votesPanel,saveVote,deleteVote} from './votes.js?ratings=20261006picker4';
 import {matchMvpAwards,describePlayerSeason} from './player-mvp.js';
-import {adminPage,staffMatchPanel,isStaff,staffClick,staffSelect,staffSubmit,staffLogoEvent,startStaffClock,openNewPlayer,persistCallupChange,persistLineupSnapshot,matchLineup,staffMatchSection,loadCsiReview,mayEditCallups,handleRosterSpreadsheetFile,mountRosterRoleMatrix} from './staff-ui.js?lineup=historical-shirts';
+import {adminPage,staffMatchPanel,isStaff,staffClick,staffSelect,staffSubmit,staffLogoEvent,startStaffClock,openNewPlayer,persistCallupChange,persistLineupSnapshot,matchLineup,staffMatchSection,loadCsiReview,mayEditCallups,handleRosterSpreadsheetFile,mountRosterRoleMatrix} from './staff-ui.js?lineup=20261203-venue-selector';
 import {overviewLineup} from './match-overview.js?lineup=20261005eventicons-v4';
 import {collectionForClub,shirtSvg} from './kit-editor.js';
 import {installCalendarImport} from './calendar-import.js';
@@ -2173,7 +2173,7 @@ document.addEventListener('change',async e=>{
 document.addEventListener('change',e=>{
  if(staffLogoEvent(e))return;
  if(e.target.matches('[data-roster-file]')){const file=e.target.files?.[0];e.target.value='';if(file)void handleRosterSpreadsheetFile(file,staffContext());return}
- if(e.target.matches('[data-staff-select]')){staffSelect(e.target,staffContext());return}
+ if(e.target.matches('[data-staff-select],select[name="registered_venue"]')){staffSelect(e.target,staffContext());return}
  if(e.target.matches('[data-season]'))switchSeason(e.target.value);
  if(e.target.matches('[data-mine]')){state.mineOnly=e.target.checked;render()}
  if(e.target.matches('[data-comp-select]')){state.comp=e.target.value||null;render()}
