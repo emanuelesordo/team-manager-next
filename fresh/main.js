@@ -889,7 +889,7 @@ function match(){
  else if((staffAccess||selectedTab==='live'||(selectedTab==='callups'&&mayEditCallups(staffContext())))&&['live','callups','tactics'].includes(selectedTab))body=staffMatchSection(staffContext(),f,m,selectedTab);
  else if(selectedTab==='events')body=staffAccess&&!extraMatch?staffMatchSection(staffContext(),f,m,'events'):'<div class="inner-card"><h3>Cronologia eventi</h3>'+timeline+'</div>';
  else if(selectedTab==='verification')body=staffAccess?staffMatchSection(staffContext(),f,m,'verification'):'<div class="empty">Verifica riservata allo staff.</div>';
- else if(selectedTab==='lineup')body=isStaff(staffContext())&&m?matchLineup(staffContext(),m):'<div class="inner-card">'+formation+'</div>';
+ else if(selectedTab==='lineup')body=m&&(isStaff(staffContext())||(mayEditCallups(staffContext())&&m.status==='scheduled'))?matchLineup(staffContext(),m):'<div class="inner-card">'+formation+'</div>';
  else if(selectedTab==='ratings')body=votesPanel({match:m,data,people:state.data?.players||[],userId:state.identity.user,loggedIn:hasSession(),escape:E,competition:comp,kit:activeKit});
  else {
   const prediction=preMatchPredictionContainer(f,E);
