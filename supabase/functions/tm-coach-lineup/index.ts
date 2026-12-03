@@ -40,11 +40,11 @@ Deno.serve(async(req:Request)=>{
  let saved:any;try{saved=await cache()}catch(e){return respond({error:String(e)},500)}
  if(input.mode==='read')return respond({cached:true,status:saved?.status||'missing',fingerprint:saved?.fingerprint||null,result:saved?.result||null,lastError:saved?.last_error||null,retryAfter:saved?.retry_after||null});
  const payload=input.payload;
- if(!payload||JSON.stringify(payload).length>65000)return respond({error:'Payload troppo grande o assente'},400);
+ if(!payload||typeof payload!=='object'||new TextEncoder().encode(JSON.stringify(payload)).length>2000000)return respond({error:'Payload troppo grande o assente (limite 2 MB)'},400);
  const fingerprint=String(input.fingerprint||'');
  if(!/^[0-9a-f]{64}$/.test(fingerprint))return respond({error:'Fingerprint non valido'},400);
  if(saved?.fingerprint===fingerprint&&saved?.status==='success'&&saved.result)return respond({cached:true,status:'success',result:saved.result});
- if(saved?.fingerprint===fingerprint&&saved?.retry_after&&Date.parse(saved.retry_after)>now&&(!input.force||saved.last_error==='Gemini HTTP 429'))return respond({status:'error',error:saved.last_error||'Riprovare più tardi',retryAfter:saved.retry_after},429);
+ if(saved?.retry_after&&Date.parse(saved.retry_after)>now&&(!input.force||saved.last_error==='Gemini HTTP 429'))return respond({status:'error',error:saved.last_error||'Riprovare più tardi',retryAfter:saved.retry_after},429);
  if(!Array.isArray(payload.proposals)||!payload.proposals.length||payload.proposals.length>9)return respond({error:'Formazioni candidate non valide'},400);
  if(!Array.isArray(payload.history)||payload.history.length<3)return respond({status:'insufficient',error:'Servono almeno 3 formazioni storiche ufficiali con convocati attendibili.'});
  const currentIds=new Set((await rows('app_roster',{season_id:'eq.'+season.id,active:'eq.true',select:'player_id',limit:'150'})).map((r:any)=>r.player_id));
@@ -75,17 +75,18 @@ Deno.serve(async(req:Request)=>{
  let failure='Errore Gemini',status=503;
  for(let attempt=0;attempt<3;attempt++){
   try{
-   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key='+encodeURIComponent(apiKey),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(13000)});
-   if(!response.ok){status=response.status;failure='Gemini HTTP '+status;if(![429,500,502,503,504].includes(status))break;await delay(500*(attempt+1)**2);continue}
+   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key='+encodeURIComponent(apiKey),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+   if(!response.ok){status=response.status;failure='Gemini HTTP '+status;if(status===429||![500,502,503,504].includes(status))break;if(attempt<2)await delay(800*(attempt+1)**2);continue}
    const data=await response.json(),raw=data?.candidates?.[0]?.content?.parts?.map((p:any)=>p.text||'').join('')||'';
    const result=JSON.parse(raw);
    if(!proposals.some((p:any)=>p.id===result.selectedId))throw Error('Gemini ha restituito una formazione non valida');
-   const clean={selectedId:result.selectedId,reason:String(result.reason||'').slice(0,1000),signals:Array.isArray(result.signals)?result.signals.slice(0,4).map((v:any)=>String(v).slice(0,220)):[],confidence:['bassa','media','alta'].includes(result.confidence)?result.confidence:'bassa',sampleSize:evidence.length};
+   const chosen=proposals.find((p:any)=>p.id===result.selectedId); const snapshot=payload.proposals.find((p:any)=>String(p.id)===result.selectedId)?.snapshot; const sharedProposal=snapshot&&Array.isArray(snapshot.players)&&snapshot.players.length===chosen.players.length&&snapshot.players.every((p:any,i:number)=>String(p.player_id)===chosen.players[i].id)?snapshot:null;
+   const clean={sharedProposal,selectedId:result.selectedId,reason:String(result.reason||'').slice(0,1000),signals:Array.isArray(result.signals)?result.signals.slice(0,4).map((v:any)=>String(v).slice(0,220)):[],confidence:['bassa','media','alta'].includes(result.confidence)?result.confidence:'bassa',sampleSize:evidence.length};
    await save({fingerprint,status:'success',result:clean,last_error:null,retry_after:null});
    return respond({status:'success',result:clean,cached:false});
   }catch(error){failure=String((error as Error).message);if(attempt<2)await delay(500*(attempt+1)**2)}
  }
  const retryAfter=new Date(Date.now()+(status===429?120000:30000)).toISOString();
- await save({fingerprint,status:'error',result:null,last_error:failure,retry_after:retryAfter});
+ if(saved?.result){const res=await fetch(url+'/rest/v1/tm_ai_coach_lineup_cache?fixture_id=eq.'+id+'&fingerprint=eq.'+saved.fingerprint+'&updated_at=eq.'+encodeURIComponent(saved.updated_at),{method:'PATCH',headers:dbheaders,body:JSON.stringify({status:'error',last_error:failure,retry_after:retryAfter})});if(!res.ok)throw Error('Aggiornamento errore cache fallito: '+res.status);}else{await save({fingerprint,status:'error',result:null,last_error:failure,retry_after:retryAfter});}
  return respond({status:'error',error:failure,retryAfter},status===429?429:503);
 });
