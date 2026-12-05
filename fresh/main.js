@@ -694,7 +694,8 @@ function matchEventTimeline(events,fixture,playerName,ourTeam,competitionSetting
    output+=heading(label+(scoreText?' '+scoreText:''));
   }
   output+=groupedRows(stoppage);
-  if(declared>0||stoppage.length)output+=heading(declared>0?'RECUPERO '+E(declared)+"'":'RECUPERO','recovery');
+  if(adminEdit&&endEvent?.id)output+='<div class="mt-divider mt-divider-recovery"><button type="button" class="soft-btn" data-timeline-recovery="'+E(endEvent.id)+'" data-recovery-period="'+E(p)+'" data-recovery-minutes="'+E(declared)+'">RECUPERO '+E(declared)+"' · Modifica</button></div>";
+  else if(declared>0||stoppage.length)output+=heading(declared>0?'RECUPERO '+E(declared)+"'":'RECUPERO','recovery');
   return output+groupedRows(regular);
  };
  let parts='';
@@ -727,6 +728,7 @@ function timelineEventEditor(){
  const fixtureOnly=!m;
  const source=fixtureOnly?(state.fixtureEvents||[]):((state.matchData?.events)||[]);
  const ev=edit.eventId?source.find(x=>String(x.id)===String(edit.eventId)):null;
+ if(edit.recovery&&ev)return '<div class="live-sheet-backdrop timeline-editor-backdrop" data-timeline-close><section class="live-event-sheet timeline-event-sheet" role="dialog" aria-modal="true"><div class="live-sheet-head"><h3>Recupero '+E(edit.period)+'° tempo</h3><button type="button" data-timeline-close>×</button></div><form data-timeline-recovery-form class="staff-form live-sheet-form"><label class="staff-field"><span>Minuti di recupero</span><input name="recovery" type="number" inputmode="numeric" min="0" max="30" required value="'+E(edit.minutes)+'"></label><div class="live-sheet-actions"><button type="button" class="staff-soft" data-timeline-close>Annulla</button><button type="submit" class="staff-submit">Salva modifiche</button></div></form></section></div>';
  const sideValue=ev?.team_side||ev?.side||(fixtureOnly?'home':'team');
  const rawMinute=ev?.minute??edit.minute??'';
  const stoppage=ev?.stoppage_minute??edit.stoppage??0;
@@ -1993,6 +1995,8 @@ document.addEventListener('click',async e=>{
   if(timelineClose.classList?.contains('timeline-editor-backdrop')&&e.target!==timelineClose)return;
   state.timelineEditor=null;render();return;
  }
+ const recoveryEdit=e.target.closest('[data-timeline-recovery]');
+ if(recoveryEdit&&state.identity?.role?.role==='admin'){state.timelineEditor={eventId:recoveryEdit.dataset.timelineRecovery,recovery:true,period:Number(recoveryEdit.dataset.recoveryPeriod),minutes:Number(recoveryEdit.dataset.recoveryMinutes)};render();return;}
  const timelineEvent=e.target.closest('[data-timeline-event]');
  if(timelineEvent&&state.identity?.role?.role==='admin'){
   state.timelineEditor={eventId:timelineEvent.dataset.timelineEvent};render();return;
@@ -2381,6 +2385,14 @@ document.addEventListener('tm-callup-change',e=>{
  }).catch(()=>{});
 });
 document.addEventListener('submit',async e=>{
+ if(e.target.matches('[data-timeline-recovery-form]')){
+  e.preventDefault();if(state.identity?.role?.role!=='admin')return;
+  const edit=state.timelineEditor,{fixture:f,operational:m}=resolveMatch(),n=Number(new FormData(e.target).get('recovery'));
+  const events=m?(state.matchData?.events||[]):(state.fixtureEvents||[]),ev=events.find(x=>String(x.id)===String(edit?.eventId)&&x.event_type==='period_end');
+  if(!ev||!f||!Number.isInteger(n)||n<0||n>30){toast('Recupero non valido');return;}
+  if(events.some(x=>x.id!==ev.id&&x.validation_status!=='rejected'&&Number(x.payload?.period_no|| (x.payload?.period==='second_half'?2:1))===edit.period&&Number(x.stoppage_minute)>n)){toast('Esistono eventi oltre il recupero indicato');return;}
+  try{await adminWrite('app_match_events','PATCH',{stoppage_minute:n,payload:{...(ev.payload||{}),recovery_minutes:n,recovery_declared:n}},{id:ev.id});if(m)state.matchData=await loadMatchInfo(m.id);else state.fixtureEvents=await loadFixtureEvents(f.id);state.timelineEditor=null;render();toast('Recupero aggiornato');}catch(error){toast('Recupero non salvato: '+error.message)}return;
+ }
  if(e.target.matches('[data-timeline-event-form]')){
   e.preventDefault();
   if(state.identity?.role?.role!=='admin')return;
