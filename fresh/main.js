@@ -694,7 +694,7 @@ function matchEventTimeline(events,fixture,playerName,ourTeam,competitionSetting
    output+=heading(label+(scoreText?' '+scoreText:''));
   }
   output+=groupedRows(stoppage);
-  if(adminEdit&&endEvent?.id)output+='<div class="mt-divider mt-divider-recovery"><button type="button" class="soft-btn" data-timeline-recovery="'+E(endEvent.id)+'" data-recovery-period="'+E(p)+'" data-recovery-minutes="'+E(declared)+'">RECUPERO '+E(declared)+"' · Modifica</button></div>";
+  if(state.identity?.role?.role==='admin'&&endEvent?.id)output+='<div class="mt-divider mt-divider-recovery"><button type="button" style="pointer-events:auto;position:relative;z-index:2;cursor:pointer;padding:6px 12px;border-radius:999px" data-timeline-recovery="'+E(endEvent.id)+'" data-recovery-period="'+E(p)+'" data-recovery-minutes="'+E(declared)+'">RECUPERO '+E(declared)+"' · Modifica</button></div>";
   else if(declared>0||stoppage.length)output+=heading(declared>0?'RECUPERO '+E(declared)+"'":'RECUPERO','recovery');
   return output+groupedRows(regular);
  };
@@ -2391,7 +2391,7 @@ document.addEventListener('submit',async e=>{
   const events=m?(state.matchData?.events||[]):(state.fixtureEvents||[]),ev=events.find(x=>String(x.id)===String(edit?.eventId)&&x.event_type==='period_end');
   if(!ev||!f||!Number.isInteger(n)||n<0||n>30){toast('Recupero non valido');return;}
   if(events.some(x=>x.id!==ev.id&&x.validation_status!=='rejected'&&Number(x.payload?.period_no|| (x.payload?.period==='second_half'?2:1))===edit.period&&Number(x.stoppage_minute)>n)){toast('Esistono eventi oltre il recupero indicato');return;}
-  try{await adminWrite('app_match_events','PATCH',{stoppage_minute:n,payload:{...(ev.payload||{}),recovery_minutes:n,recovery_declared:n}},{id:ev.id});if(m)state.matchData=await loadMatchInfo(m.id);else state.fixtureEvents=await loadFixtureEvents(f.id);state.timelineEditor=null;render();toast('Recupero aggiornato');}catch(error){toast('Recupero non salvato: '+error.message)}return;
+  try{await adminWrite('app_match_events','PATCH',{stoppage_minute:n,payload:{...(ev.payload||{}),recovery_minutes:n,recovery_actual:n}},{id:ev.id});if(m)state.matchData=await loadMatchInfo(m.id);else state.fixtureEvents=await loadFixtureEvents(f.id);state.timelineEditor=null;render();toast('Recupero aggiornato');}catch(error){toast('Recupero non salvato: '+error.message)}return;
  }
  if(e.target.matches('[data-timeline-event-form]')){
   e.preventDefault();
