@@ -1468,8 +1468,7 @@ function mountPrematchAI(fixture,prediction,proposal=null,forceRetry=false){
  const failedKey='tm-ai-error-packed-v2-'+id;
  let failure=null;try{failure=JSON.parse(localStorage.getItem(failedKey)||'null')}catch{}
  if(!forceRetry&&failure?.fingerprint===fingerprint&&Date.now()<failure.until){
-  try{const saved=await prematchAIReport(id,'read');if(saved?.forecast)aiMemo.set(id,saved)}catch{}
-  showFailure(failure.message||'Analisi temporaneamente non disponibile');
+  prematchAIReport(id,'read').then(saved=>{if(saved?.forecast)aiMemo.set(id,saved)}).catch(()=>{}).finally(()=>{if(panel.isConnected&&isCurrent())showFailure(failure.message||'Analisi temporaneamente non disponibile')});
   return;
  }
  if(forceRetry){try{localStorage.removeItem(failedKey)}catch{}}
