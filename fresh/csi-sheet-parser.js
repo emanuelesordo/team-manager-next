@@ -11,16 +11,16 @@ export function parseCsiPage(items){
  for(const l of lines){l.c.sort((a,b)=>a.x-b.x);l.s=l.c.map(c=>c.s).join(' ')}
  const all=lines.map(l=>l.s).join('\n');
  if(!/Centro Sportivo Italiano|Comitato CSI/i.test(all))return null;
- const header=lines.find(l=>/Cognome e nome/i.test(l.s)&&/Data nascita/i.test(l.s)&&/Tessera CSI/i.test(l.s));
+ const header=lines.find(l=>/Cognome e nome/i.test(l.s)&&/Data nascita/i.test(l.s));
  if(!header)return null;
  const staff=lines.find(l=>l.y<header.y&&/Ruolo squadra/i.test(l.s));
  if(!staff)return null;
- const nameCell=header.c.find(c=>/Cognome e nome/i.test(c.s)),birthCell=header.c.find(c=>/Data nascita/i.test(c.s));
+ const nameCell=header.c.find(c=>/Cognome/i.test(c.s)),birthCell=header.c.find(c=>/Data nascita|Data/i.test(c.s));
  if(!nameCell||!birthCell)return null;
  const top=lines.filter(l=>l.y>header.y).map(l=>l.s).join('\n');
  const home=top.match(/Squadra ospitante:\s*(.*?)\s*Squadra ospite:/i)?.[1];
  const away=top.match(/Squadra ospite:\s*([^\n]+)/i)?.[1];
- const owner=top.match(/(?:^|\n)([^\n]+?)\s*\(\d{4,}\)(?:\s|$)/)?.[1];
+ const owner=lines.filter(l=>l.y>header.y).flatMap(l=>l.c).map(c=>c.s.match(/^(.+?)\s*\(\d{4,}\)/)?.[1]).find(Boolean)||top.match(/(?:^|\n)([^\n]+?)\s*\(\d{4,}\)(?:\s|$)/)?.[1];
  const date=top.match(/Gara del giorno:\s*(\d{2})\/(\d{2})\/(\d{4})/i);
  const time=top.match(/alle ore:\s*(\d{1,2}:\d{2})/i)?.[1];
  const venue=top.match(/Localit[aà]:\s*\*?\s*([\s\S]*?)(?=Orario consegna distinta:|$)/i)?.[1]?.replace(/Colore maglia:[^\n]*/i,'');
