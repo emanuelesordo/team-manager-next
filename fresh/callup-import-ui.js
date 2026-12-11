@@ -60,12 +60,13 @@ export function installCallupMessageImport(getContext){
    return {...player,id:row.dataset.callupPlayer,locked:row.dataset.locked==='true'};
   });
   const match=ctx.resolveMatch().operational;
-  if(match?.status!=='scheduled'){output.textContent='Importazione consentita solo prima della partita.';return}
+  const action=button.dataset.callupImportAction;
+  const sheetMode=action.startsWith('sheet-')||(action==='save'&&Boolean(button.dataset.sheetNumbers));
+  if(!match||!(sheetMode?['scheduled','finished'].includes(match.status):match.status==='scheduled')){output.textContent=sheetMode?'Importazione da distinta consentita prima o dopo la partita, non durante.':'Importazione da messaggio consentita solo prima della partita.';return}
   if(button.dataset.callupImportAction==='sheet-preview'){
    const fileInput=button.closest('details').querySelector('[data-callup-sheet]');
    const file=fileInput?.files?.[0];
    if(!file){output.textContent='Seleziona una distinta PDF o immagine.';return}
-   if((ctx.state.matchData?.players||[]).some(p=>p.started||['starter','bench'].includes(p.selection_status)||Number(p.minutes_played)>0)){fileInput.value='';output.textContent='Formazione già inserita.';return}
    const matchId=form.dataset.callupMatch,fixture=ctx.resolveMatch().fixture,team=ctx.state.base?.team;
    button.disabled=true;output.textContent='Lettura della distinta in corso…';
    try{const doc=await readCallupSheet(matchId,file);if(!output.isConnected||ctx.resolveMatch().operational?.id!==matchId)return;sheetPreview(doc,fixture,team,roster,output,matchId)}
@@ -84,7 +85,12 @@ export function installCallupMessageImport(getContext){
     numbers[id]=n;used.add(n);
    }
    const included=new Set(Object.keys(numbers));
-   if(!included.size||roster.some(p=>p.locked&&!included.has(p.id)))return;
+   if(!included.size){ctx.toast('Nessun convocato riconosciuto');return}
+   const protectedPlayers=(ctx.state.matchData?.players||[]).filter(p=>p.started||['starter','bench'].includes(p.selection_status)||Number(p.minutes_played)>0);
+   const omitted=roster.filter(p=>!included.has(p.id)&&(p.locked||protectedPlayers.some(x=>x.player_id===p.id)));
+   if(omitted.length){ctx.toast('Distinta incompleta: '+omitted.map(p=>[p.last_name,p.first_name].filter(Boolean).join(' ')).join(', '));return}
+   const conflicts=protectedPlayers.filter(p=>included.has(p.player_id)&&p.shirt_number!=null&&Number(p.shirt_number)!==numbers[p.player_id]);
+   if(conflicts.length){ctx.toast('Numeri diversi dalla formazione registrata: '+conflicts.map(p=>{const x=roster.find(r=>r.id===p.player_id);return [x?.last_name,x?.first_name].filter(Boolean).join(' ')+' (#'+p.shirt_number+' → #'+numbers[p.player_id]+')'}).join(', ')+'. Rettifica prima la formazione.');return}
    output.replaceChildren();renderConfirmation(output,roster,included,form.dataset.callupMatch,numbers);return;
   }
   if(button.dataset.callupImportAction==='preview'){
@@ -108,11 +114,13 @@ export function installCallupMessageImport(getContext){
   if(rows.some(r=>r.selection_status==='absent'&&!r.unavailability_reason))return;
   button.disabled=true;
   try{
-   const existing=await get('app_match_players','select=selection_status,started,minutes_played&match_id=eq.'+encodeURIComponent(matchId)+'&limit=200');
-   if(existing.some(p=>p.started||['starter','bench'].includes(p.selection_status)||Number(p.minutes_played)>0))throw Error('Formazione già inserita: importazione bloccata');
+   const existing=await get('app_match_players','select=player_id,selection_status,started,minutes_played,shirt_number,unavailability_reason&match_id=eq.'+encodeURIComponent(matchId)+'&limit=200');
+   const protectedPlayers=existing.filter(p=>p.started||['starter','bench'].includes(p.selection_status)||Number(p.minutes_played)>0);
+   if(!numbers&&protectedPlayers.length)throw Error('Formazione già inserita: importazione da messaggio bloccata');
+   if(numbers&&protectedPlayers.some(p=>rows.some(r=>r.player_id===p.player_id&&(r.selection_status==='absent'||(p.shirt_number!=null&&Number(p.shirt_number)!==r.shirt_number)))))throw Error('La distinta è in conflitto con la formazione registrata');
    await rpc('tm_app_save_callups',{p_match_id:matchId,p_rows:rows});
    const saved=await get('app_match_players','select=player_id,selection_status,unavailability_reason,shirt_number&match_id=eq.'+encodeURIComponent(matchId)+'&limit=200');
-   if(rows.some(r=>!saved.some(s=>s.player_id===r.player_id&&s.selection_status===r.selection_status&&(s.unavailability_reason||null)===(r.unavailability_reason||null)&&(!Object.hasOwn(r,'shirt_number')||s.shirt_number===r.shirt_number))))throw Error('Verifica dei dati salvati non riuscita');
+   if(rows.some(r=>{const prev=protectedPlayers.find(p=>p.player_id===r.player_id);return !saved.some(s=>s.player_id===r.player_id&&s.selection_status===(prev?.selection_status||r.selection_status)&&(s.unavailability_reason||null)===((prev?prev.unavailability_reason:r.unavailability_reason)||null)&&(!Object.hasOwn(r,'shirt_number')||Number(s.shirt_number)===r.shirt_number))}))throw Error('Verifica dei dati salvati non riuscita');
    let aiPublished=true;
    try{await publishOfficialCallups(matchId)}catch(error){
     aiPublished=false;console.warn('Convocazioni salvate, ma pubblicazione AI non registrata:',error);
