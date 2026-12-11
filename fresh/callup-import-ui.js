@@ -1,14 +1,59 @@
-import {parseCallupMessage} from './callup-message.js';
-import {rpc,get,publishOfficialCallups} from './api.js';
+import {normalizeCallupName,parseCallupMessage} from './callup-message.js';
+import {rpc,get,publishOfficialCallups,readCallupSheet} from './api.js?v=20261211sheet1';
 const reasons=[['illness','Malattia'],['injury','Infortunio'],['suspension','Squalifica'],['personal','Assenza giocatore'],['technical_choice','Scelta tecnica']];
 const allowed=ctx=>['admin','manager','coach','player'].includes(ctx.state.identity?.role?.role)&&ctx.state.identity?.profile?.is_active!==false;
+
+const teamKey=value=>normalizeCallupName(value).replace(/\b(?:asd|a s d|ac|a c|ssd|s s d|calcio|fc|f c|polisportiva)\b/g,'').replace(/\s+/g,' ').trim();
+const sameTeam=(a,b)=>{const x=teamKey(a),y=teamKey(b);return !!x&&x===y};
+function sheetPreview(doc,fixture,team,roster,output,matchId){
+ const home=fixture?.home_team,away=fixture?.away_team;
+ const reversed=sameTeam(doc.homeTeam,away)&&sameTeam(doc.awayTeam,home);
+ if(!reversed&&!(sameTeam(doc.homeTeam,home)&&sameTeam(doc.awayTeam,away)))throw Error('Partita non corrispondente: distinta '+doc.homeTeam+' – '+doc.awayTeam+'; attesa '+home+' – '+away+'. Verifica anche eventuali abbreviazioni.');
+ const own=fixture.home_team_id===team?.id?home:fixture.away_team_id===team?.id?away:null;
+ if(!own)throw Error('Squadra di appartenenza non identificata.');
+ const sections=doc.teams.filter(x=>sameTeam(x.team,own));
+ if(sections.length!==1||!Array.isArray(sections[0].players)||!sections[0].players.length||sections[0].players.length>100)throw Error('Elenco della propria squadra non identificato.');
+ output.replaceChildren();
+ const append=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;output.append(el);return el};
+ append('p','Distinta: '+doc.homeTeam+' – '+doc.awayTeam+' · '+own);
+ const kickoff=new Date(fixture.kickoff_at);
+ const parts=Object.fromEntries(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(kickoff).map(p=>[p.type,p.value]));
+ const expectedDate=parts.year+'-'+parts.month+'-'+parts.day,expectedTime=parts.hour+':'+parts.minute;
+ const warnings=[];
+ if(reversed)warnings.push('Casa/trasferta invertite: controllare il calendario.');
+ if(!doc.date)warnings.push('Data non rilevata.');else if(doc.date!==expectedDate)warnings.push('Data: '+expectedDate+' → '+doc.date);
+ if(!doc.time)warnings.push('Orario non rilevato.');else if(doc.time!==expectedTime)warnings.push('Orario: '+expectedTime+' → '+doc.time);
+ if(!doc.venue)warnings.push('Campo non rilevato.');else if(![fixture.venue_name,fixture.venue_address].some(v=>v&&normalizeCallupName(v)===normalizeCallupName(doc.venue)))warnings.push('Campo: '+(fixture.venue_name||'non impostato')+' → '+doc.venue);
+ if(warnings.length){append('p','Verifiche suggerite (eventuali rettifiche nella scheda Info): '+warnings.join(' · ')).className='data-warning';const label=append('label','');const check=document.createElement('input');check.type='checkbox';check.dataset.sheetVerified='';label.append(check,document.createTextNode(' Ho verificato le differenze e confermo la partita.'));}
+ const list=document.createElement('div');output.append(list);
+ for(const p of sections[0].players){
+ const row=document.createElement('label');row.className='staff-field';row.textContent=String(p.name||'Nome illeggibile');
+ const select=document.createElement('select');select.dataset.sheetPlayer='';
+ select.add(new Option('Associa giocatore',''));
+ for(const player of roster)select.add(new Option([player.last_name,player.first_name].filter(Boolean).join(' '),player.id));
+ const matches=roster.filter(x=>{const f=normalizeCallupName(x.first_name),l=normalizeCallupName(x.last_name),n=normalizeCallupName(p.name);return !!n&&[l,l+' '+f,f+' '+l,l+' '+f[0],f[0]+' '+l].includes(n)});
+ if(matches.length===1)select.value=matches[0].id;
+ const number=document.createElement('input');number.type='number';number.min='1';number.max='99';number.step='1';number.placeholder='Maglia';number.dataset.sheetNumber='';if(Number.isInteger(p.number)&&p.number>=1&&p.number<=99)number.value=String(p.number);
+ row.append(select,number);list.append(row);
+ }
+ const review=append('button','Verifica convocati e assenze');review.type='button';review.className='staff-soft';review.dataset.callupImportAction='sheet-review';review.dataset.matchId=matchId;
+}
+function renderConfirmation(output,roster,included,matchId,numbers=null){
+ const summary=document.createElement('p');summary.textContent='Convocati: '+roster.filter(p=>included.has(p.id)).map(p=>(numbers?'#'+numbers[p.id]+' ':'')+[p.last_name,p.first_name].filter(Boolean).join(' ')).join(', ');output.append(summary);
+ for(const p of roster.filter(p=>!included.has(p.id))){
+ const label=document.createElement('label');label.className='staff-field';label.textContent=[p.last_name,p.first_name].filter(Boolean).join(' ')+' · Motivazione';
+ const select=document.createElement('select');select.dataset.importPlayer=p.id;select.add(new Option('Seleziona motivo',''));for(const [key,name] of reasons)select.add(new Option(name,key));label.append(select);output.append(label);
+ }
+ const submit=document.createElement('button');submit.type='button';submit.className='staff-submit';submit.dataset.callupImportAction='save';submit.dataset.included=JSON.stringify([...included]);submit.dataset.matchId=matchId;if(numbers)submit.dataset.sheetNumbers=JSON.stringify(numbers);submit.textContent='Conferma e salva convocazioni';output.append(submit);
+}
+
 export function installCallupMessageImport(getContext){
  document.addEventListener('click',async e=>{
   const button=e.target.closest('[data-callup-import-action]');if(!button)return;
   const ctx=getContext();
   if(!allowed(ctx))return;
   const form=document.querySelector('form[data-staff-form="callups"]');
-  const output=document.querySelector('[data-callup-preview]');
+  const output=button.closest('details')?.querySelector('[data-callup-preview]');
   if(!form||!output)return;
   const roster=[...form.querySelectorAll('[data-callup-player]')].map(row=>{
    const player=(ctx.state.data?.players||[]).find(p=>p.id===row.dataset.callupPlayer)||{};
@@ -16,6 +61,32 @@ export function installCallupMessageImport(getContext){
   });
   const match=ctx.resolveMatch().operational;
   if(match?.status!=='scheduled'){output.textContent='Importazione consentita solo prima della partita.';return}
+  if(button.dataset.callupImportAction==='sheet-preview'){
+   const fileInput=button.closest('details').querySelector('[data-callup-sheet]');
+   const file=fileInput?.files?.[0];
+   if(!file){output.textContent='Seleziona una distinta PDF o immagine.';return}
+   if((ctx.state.matchData?.players||[]).some(p=>p.started||['starter','bench'].includes(p.selection_status)||Number(p.minutes_played)>0)){fileInput.value='';output.textContent='Formazione già inserita.';return}
+   const matchId=form.dataset.callupMatch,fixture=ctx.resolveMatch().fixture,team=ctx.state.base?.team;
+   button.disabled=true;output.textContent='Lettura della distinta in corso…';
+   try{const doc=await readCallupSheet(matchId,file);if(!output.isConnected||ctx.resolveMatch().operational?.id!==matchId)return;sheetPreview(doc,fixture,team,roster,output,matchId)}
+   catch(error){output.textContent=error.message}
+   finally{fileInput.value='';button.disabled=false}
+   return;
+  }
+  if(button.dataset.callupImportAction==='sheet-review'){
+   if(button.dataset.matchId!==form.dataset.callupMatch)return;
+   const check=output.querySelector('[data-sheet-verified]');
+   if(check&&!check.checked){ctx.toast('Conferma le differenze della partita');return}
+   const numbers={},used=new Set();
+   for(const select of output.querySelectorAll('[data-sheet-player]')){
+    const id=select.value,n=Number(select.parentElement.querySelector('[data-sheet-number]').value);
+    if(!roster.some(p=>p.id===id)||Object.hasOwn(numbers,id)||!Number.isInteger(n)||n<1||n>99||used.has(n)){ctx.toast('Associa ogni giocatore e verifica numeri univoci da 1 a 99');return}
+    numbers[id]=n;used.add(n);
+   }
+   const included=new Set(Object.keys(numbers));
+   if(!included.size||roster.some(p=>p.locked&&!included.has(p.id)))return;
+   output.replaceChildren();renderConfirmation(output,roster,included,form.dataset.callupMatch,numbers);return;
+  }
   if(button.dataset.callupImportAction==='preview'){
    if((ctx.state.matchData?.players||[]).some(p=>p.started||['starter','bench'].includes(p.selection_status)||Number(p.minutes_played)>0)){output.textContent='La formazione è già stata inserita. Per evitare di alterarla, modifica le disponibilità manualmente.';return}
    const result=parseCallupMessage(document.querySelector('[data-callup-message]')?.value,roster);
@@ -24,30 +95,24 @@ export function installCallupMessageImport(getContext){
    if(problem){const el=document.createElement('p');el.className='data-warning';el.textContent='Lista non valida. '+problem;output.append(el);return}
    const included=new Set(result.matched.map(p=>p.id));
    if(roster.some(p=>p.locked&&!included.has(p.id))){output.textContent='Esclusione incompatibile con giocatori già scesi in campo.';return}
-   const summary=document.createElement('p');summary.textContent='Convocati: '+result.matched.map(p=>p.label).join(', ');output.append(summary);
-   for(const p of roster.filter(p=>!included.has(p.id))){
-    const label=document.createElement('label');label.className='staff-field';label.textContent=[p.last_name,p.first_name].filter(Boolean).join(' ')+' · Motivazione';
-    const select=document.createElement('select');select.dataset.importPlayer=p.id;
-    const empty=document.createElement('option');empty.value='';empty.textContent='Seleziona motivo';select.append(empty);
-    for(const [key,name] of reasons){const opt=document.createElement('option');opt.value=key;opt.textContent=name;select.append(opt)}
-    label.append(select);output.append(label);
-   }
-   const submit=document.createElement('button');submit.type='button';submit.className='staff-submit';submit.dataset.callupImportAction='save';submit.dataset.included=JSON.stringify([...included]);submit.textContent='Conferma e salva convocazioni';output.append(submit);
+   renderConfirmation(output,roster,included,form.dataset.callupMatch);
    return;
   }
   if(button.dataset.callupImportAction!=='save')return;
   const matchId=form.dataset.callupMatch, included=new Set(JSON.parse(button.dataset.included||'[]'));
+  if(button.dataset.matchId!==matchId||match.id!==matchId)return;
+  const numbers=button.dataset.sheetNumbers?JSON.parse(button.dataset.sheetNumbers):null;
   const selected=[...output.querySelectorAll('select[data-import-player]')];
   if(selected.some(s=>!s.value)||selected.length+included.size!==roster.length){ctx.toast('Indica la motivazione per ogni escluso');return}
-  const rows=roster.map(p=>({player_id:p.id,selection_status:included.has(p.id)?'available':'absent',unavailability_reason:included.has(p.id)?null:selected.find(s=>s.dataset.importPlayer===p.id)?.value}));
+  const rows=roster.map(p=>({player_id:p.id,selection_status:included.has(p.id)?'available':'absent',unavailability_reason:included.has(p.id)?null:selected.find(s=>s.dataset.importPlayer===p.id)?.value,...(numbers&&included.has(p.id)?{shirt_number:numbers[p.id]}:{})}));
   if(rows.some(r=>r.selection_status==='absent'&&!r.unavailability_reason))return;
   button.disabled=true;
   try{
    const existing=await get('app_match_players','select=selection_status,started,minutes_played&match_id=eq.'+encodeURIComponent(matchId)+'&limit=200');
    if(existing.some(p=>p.started||['starter','bench'].includes(p.selection_status)||Number(p.minutes_played)>0))throw Error('Formazione già inserita: importazione bloccata');
    await rpc('tm_app_save_callups',{p_match_id:matchId,p_rows:rows});
-   const saved=await get('app_match_players','select=player_id,selection_status,unavailability_reason&match_id=eq.'+encodeURIComponent(matchId)+'&limit=200');
-   if(rows.some(r=>!saved.some(s=>s.player_id===r.player_id&&s.selection_status===r.selection_status&&(s.unavailability_reason||null)===(r.unavailability_reason||null))))throw Error('Verifica dei dati salvati non riuscita');
+   const saved=await get('app_match_players','select=player_id,selection_status,unavailability_reason,shirt_number&match_id=eq.'+encodeURIComponent(matchId)+'&limit=200');
+   if(rows.some(r=>!saved.some(s=>s.player_id===r.player_id&&s.selection_status===r.selection_status&&(s.unavailability_reason||null)===(r.unavailability_reason||null)&&(!Object.hasOwn(r,'shirt_number')||s.shirt_number===r.shirt_number))))throw Error('Verifica dei dati salvati non riuscita');
    let aiPublished=true;
    try{await publishOfficialCallups(matchId)}catch(error){
     aiPublished=false;console.warn('Convocazioni salvate, ma pubblicazione AI non registrata:',error);
