@@ -1,4 +1,4 @@
-import {readDigitalCsi} from './csi-sheet-parser.js';
+import {readDigitalCsi} from './csi-sheet-parser.js?v=20261211sheet5';
 import {normalizeCallupName,parseCallupMessage} from './callup-message.js';
 import {rpc,get,publishOfficialCallups,readCallupSheet} from './api.js';
 const reasons=[['illness','Malattia'],['injury','Infortunio'],['suspension','Squalifica'],['personal','Assenza giocatore'],['technical_choice','Scelta tecnica']];
@@ -12,8 +12,8 @@ function sheetPreview(doc,fixture,team,roster,output,matchId){
  if(!reversed&&!(sameTeam(doc.homeTeam,home)&&sameTeam(doc.awayTeam,away)))throw Error('Partita non corrispondente: distinta '+doc.homeTeam+' – '+doc.awayTeam+'; attesa '+home+' – '+away+'. Verifica anche eventuali abbreviazioni.');
  const own=fixture.home_team_id===team?.id?home:fixture.away_team_id===team?.id?away:null;
  if(!own)throw Error('Squadra di appartenenza non identificata.');
- const sections=doc.teams.filter(x=>sameTeam(x.team,own));
- if(sections.length!==1||!Array.isArray(sections[0].players)||!sections[0].players.length||sections[0].players.length>100)throw Error('Elenco della propria squadra non identificato.');
+ const sections=(Array.isArray(doc.teams)?doc.teams:[]).filter(x=>sameTeam(x.team,own));
+ if(sections.length!==1||!Array.isArray(sections[0].players)||!sections[0].players.length||sections[0].players.length>100)throw Error('Elenco della propria squadra non identificato. Attesa: '+own+'; sezioni rilevate: '+(doc.teams||[]).map(x=>String(x.team||'senza intestazione')+' ('+(Array.isArray(x.players)?x.players.length:0)+' giocatori)').join(', ')+'.');
  output.replaceChildren();
  const append=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;output.append(el);return el};
  append('p',(doc.source==='csi-digital'?'Lettura digitale CSI · ':'Distinta: ')+doc.homeTeam+' – '+doc.awayTeam+' · '+own);
