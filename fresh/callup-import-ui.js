@@ -53,35 +53,57 @@ const setPasteStatus=(panel,message)=>{const el=panel.querySelector('[data-callu
 function clearSheet(panel){
  pastedSheets.delete(panel);
  const input=panel.querySelector('[data-callup-sheet]'),area=panel.querySelector('[data-callup-sheet-paste]');
- if(input)input.value='';if(area)area.value='';
+ if(input)input.value='';if(area)area.textContent='';
  setPasteStatus(panel,'');
 }
-function storePastedFile(panel,file){
- if(!pasteTypes.includes(file.type)||!file.size||file.size>5*1024*1024)throw Error('Usa PDF, JPG, PNG o WebP fino a 5 MB');
- clearSheet(panel);pastedSheets.set(panel,file);
- setPasteStatus(panel,'Distinta incollata: '+(file.type==='application/pdf'?'PDF':'immagine')+' · '+Math.ceil(file.size/1024)+' KB');
+async function normalizePastedFile(file){
+ if(!file?.size||file.size>5*1024*1024)throw Error('Dimensione massima 5 MB');
+ const b=new Uint8Array(await file.slice(0,16).arrayBuffer());
+ const magic=String.fromCharCode(...b);
+ const type=magic.startsWith('%PDF-')?'application/pdf':b[0]===137&&magic.slice(1,4)==='PNG'?'image/png':b[0]===255&&b[1]===216?'image/jpeg':magic.startsWith('RIFF')&&magic.slice(8,12)==='WEBP'?'image/webp':null;
+ if(!type)throw Error('Il contenuto degli appunti non è un PDF, JPG, PNG o WebP valido');
+ return file.type===type?file:new Blob([file],{type});
+}
+async function storePastedFile(panel,file){
+ const normalized=await normalizePastedFile(file);if(!panel.isConnected)return;
+ clearSheet(panel);pastedSheets.set(panel,normalized);
+ setPasteStatus(panel,'Distinta incollata: '+(normalized.type==='application/pdf'?'PDF':'immagine')+' · '+Math.ceil(normalized.size/1024)+' KB');
  panel.querySelector('[data-callup-preview]')?.replaceChildren();
 }
+function storePastedText(panel,value){
+ clearSheet(panel);panel.querySelector('[data-callup-sheet-paste]').textContent=value;
+ setPasteStatus(panel,'Testo pronto per l’analisi');panel.querySelector('[data-callup-preview]')?.replaceChildren();
+}
+function clipboardFile(data){
+ return Array.from(data?.files||[])[0]||Array.from(data?.items||[]).filter(i=>i.kind==='file').map(i=>i.getAsFile()).find(Boolean);
+}
 export function installCallupMessageImport(getContext){
- document.addEventListener('paste',e=>{
-  const area=e.target.closest?.('[data-callup-sheet-paste]');if(!area)return;
+ const zone=e=>e.target.closest?.('[data-callup-sheet-paste]');
+ const receive=async(e,data)=>{
+  const area=zone(e);if(!area)return;
   const panel=area.closest('details');if(!panel)return;
-  const file=Array.from(e.clipboardData?.files||[]).find(f=>pasteTypes.includes(f.type))||Array.from(e.clipboardData?.items||[]).find(i=>i.kind==='file'&&pasteTypes.includes(i.type))?.getAsFile();
-  if(file){e.preventDefault();try{storePastedFile(panel,file)}catch(err){setPasteStatus(panel,err.message)}return}
-  if(Array.from(e.clipboardData?.items||[]).some(i=>i.kind==='file')){e.preventDefault();setPasteStatus(panel,'Formato non supportato. Usa PDF, JPG, PNG o WebP.');return}
-  pastedSheets.delete(panel);const input=panel.querySelector('[data-callup-sheet]');if(input)input.value='';
-  setPasteStatus(panel,'');panel.querySelector('[data-callup-preview]')?.replaceChildren();
- });
+  e.preventDefault();
+  const file=clipboardFile(data),types=Array.from(data?.types||[]);
+  try{
+   if(file){await storePastedFile(panel,file);return}
+   const value=data?.getData('text/plain')||'';
+   if(value.trim()&&!/^(file:|blob:)/i.test(value.trim())){storePastedText(panel,value);return}
+   setPasteStatus(panel,'Il browser non ha consegnato il file. Formati disponibili: '+(types.join(', ')||'nessuno')+'. Usa Carica distinta se il PDF non è esposto da iOS.');
+  }catch(err){setPasteStatus(panel,err.message)}
+ };
+ document.addEventListener('paste',e=>{if(zone(e))void receive(e,e.clipboardData)},true);
+ document.addEventListener('dragover',e=>{if(zone(e))e.preventDefault()});
+ document.addEventListener('drop',e=>{if(zone(e))void receive(e,e.dataTransfer)});
  document.addEventListener('input',e=>{
-  const area=e.target.closest?.('[data-callup-sheet-paste]');if(!area)return;
+  const area=zone(e);if(!area)return;
   const panel=area.closest('details');if(!panel)return;
   pastedSheets.delete(panel);const input=panel.querySelector('[data-callup-sheet]');if(input)input.value='';
-  setPasteStatus(panel,area.value.trim()?'Testo pronto per l’analisi':'');panel.querySelector('[data-callup-preview]')?.replaceChildren();
+  setPasteStatus(panel,area.innerText.trim()?'Testo pronto per l’analisi':'');panel.querySelector('[data-callup-preview]')?.replaceChildren();
  });
  document.addEventListener('change',e=>{
   const input=e.target.closest?.('[data-callup-sheet]');if(!input?.files?.length)return;
   const panel=input.closest('details');if(!panel)return;
-  pastedSheets.delete(panel);const area=panel.querySelector('[data-callup-sheet-paste]');if(area)area.value='';
+  pastedSheets.delete(panel);const area=panel.querySelector('[data-callup-sheet-paste]');if(area)area.textContent='';
   setPasteStatus(panel,'');panel.querySelector('[data-callup-preview]')?.replaceChildren();
  });
  document.addEventListener('click',async e=>{
@@ -103,19 +125,24 @@ export function installCallupMessageImport(getContext){
   if(action==='sheet-clear'){clearSheet(panel);output.replaceChildren();return}
   if(action==='sheet-paste'){
    const area=panel.querySelector('[data-callup-sheet-paste]');
+   let types=[];
    try{
     if(navigator.clipboard?.read){
      const items=await navigator.clipboard.read();
      if(!panel.isConnected)return;
-     for(const item of items){const type=item.types.find(t=>pasteTypes.includes(t));if(type){storePastedFile(panel,await item.getType(type));return}}
-     for(const item of items){if(item.types.includes('text/plain')){const value=await (await item.getType('text/plain')).text();if(value.trim()){clearSheet(panel);area.value=value;setPasteStatus(panel,'Testo pronto per l’analisi');output.replaceChildren();return}}}
-    }else if(navigator.clipboard?.readText){const value=await navigator.clipboard.readText();if(value.trim()&&panel.isConnected){clearSheet(panel);area.value=value;setPasteStatus(panel,'Testo pronto per l’analisi');output.replaceChildren();return}}
-   }catch{}
-   if(panel.isConnected){area.focus();setPasteStatus(panel,'Tieni premuto nel campo e scegli Incolla. Se WhatsApp non copia il PDF negli appunti, usa Condividi o Carica distinta.')}
+     types=items.flatMap(item=>item.types);
+     for(const item of items){
+      const type=item.types.find(t=>pasteTypes.includes(t)||/pdf|octet-stream/i.test(t));
+      if(type){await storePastedFile(panel,await item.getType(type));return}
+     }
+     for(const item of items){if(item.types.includes('text/plain')){const value=await (await item.getType('text/plain')).text();if(value.trim()&&!/^(file:|blob:)/i.test(value.trim())){storePastedText(panel,value);return}}}
+    }else if(navigator.clipboard?.readText){const value=await navigator.clipboard.readText();if(value.trim()&&panel.isConnected&&!/^(file:|blob:)/i.test(value.trim())){storePastedText(panel,value);return}}
+   }catch(err){if(panel.isConnected)setPasteStatus(panel,'Accesso diretto agli appunti non riuscito: '+err.message)}
+   if(panel.isConnected){area.focus();setPasteStatus(panel,'Tieni premuto nel riquadro e scegli Incolla dal menu iOS. Formati esposti dal browser: '+(types.join(', ')||'nessuno rilevato')+'.')}
    return;
   }
   if(action==='sheet-preview'){
-   const file=panel.querySelector('[data-callup-sheet]')?.files?.[0]||pastedSheets.get(panel)||panel.querySelector('[data-callup-sheet-paste]')?.value.trim();
+   const file=panel.querySelector('[data-callup-sheet]')?.files?.[0]||pastedSheets.get(panel)||panel.querySelector('[data-callup-sheet-paste]')?.innerText.trim();
    if(!file){output.textContent='Carica o incolla una distinta PDF, immagine o testo.';return}
    const matchId=form.dataset.callupMatch,fixture=ctx.resolveMatch().fixture,team=ctx.state.base?.team;
    button.disabled=true;output.textContent='Lettura della distinta in corso…';
