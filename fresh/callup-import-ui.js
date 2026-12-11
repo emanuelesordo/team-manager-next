@@ -1,3 +1,4 @@
+import {readDigitalCsi} from './csi-sheet-parser.js';
 import {normalizeCallupName,parseCallupMessage} from './callup-message.js';
 import {rpc,get,publishOfficialCallups,readCallupSheet} from './api.js';
 const reasons=[['illness','Malattia'],['injury','Infortunio'],['suspension','Squalifica'],['personal','Assenza giocatore'],['technical_choice','Scelta tecnica']];
@@ -15,7 +16,7 @@ function sheetPreview(doc,fixture,team,roster,output,matchId){
  if(sections.length!==1||!Array.isArray(sections[0].players)||!sections[0].players.length||sections[0].players.length>100)throw Error('Elenco della propria squadra non identificato.');
  output.replaceChildren();
  const append=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;output.append(el);return el};
- append('p','Distinta: '+doc.homeTeam+' – '+doc.awayTeam+' · '+own);
+ append('p',(doc.source==='csi-digital'?'Lettura digitale CSI · ':'Distinta: ')+doc.homeTeam+' – '+doc.awayTeam+' · '+own);
  const kickoff=new Date(fixture.kickoff_at);
  const parts=Object.fromEntries(new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(kickoff).map(p=>[p.type,p.value]));
  const expectedDate=parts.year+'-'+parts.month+'-'+parts.day,expectedTime=parts.hour+':'+parts.minute;
@@ -146,7 +147,7 @@ export function installCallupMessageImport(getContext){
    if(!file){output.textContent='Carica o incolla una distinta PDF, immagine o testo.';return}
    const matchId=form.dataset.callupMatch,fixture=ctx.resolveMatch().fixture,team=ctx.state.base?.team;
    button.disabled=true;output.textContent='Lettura della distinta in corso…';
-   try{const doc=await readCallupSheet(matchId,file);if(!output.isConnected||ctx.resolveMatch().operational?.id!==matchId)return;sheetPreview(doc,fixture,team,roster,output,matchId)}
+   try{let doc=null;if(typeof file!=='string'&&(file.type==='application/pdf'||/\.pdf$/i.test(file.name||''))){try{doc=await readDigitalCsi(file)}catch{}}if(!doc)doc=await readCallupSheet(matchId,file);if(!output.isConnected||ctx.resolveMatch().operational?.id!==matchId)return;sheetPreview(doc,fixture,team,roster,output,matchId)}
    catch(error){output.textContent=error.message}
    finally{clearSheet(panel);button.disabled=false}
    return;
