@@ -1,5 +1,5 @@
 import {normalizeCallupName,parseCallupMessage} from './callup-message.js';
-import {rpc,get,publishOfficialCallups,readCallupSheet} from './api.js?v=20261211sheet1';
+import {rpc,get,publishOfficialCallups,readCallupSheet} from './api.js';
 const reasons=[['illness','Malattia'],['injury','Infortunio'],['suspension','Squalifica'],['personal','Assenza giocatore'],['technical_choice','Scelta tecnica']];
 const allowed=ctx=>['admin','manager','coach','player'].includes(ctx.state.identity?.role?.role)&&ctx.state.identity?.profile?.is_active!==false;
 
