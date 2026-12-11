@@ -320,3 +320,13 @@ export async function postmatchAIReport(fixtureId,mode='read',force=false){
  if(!hasSession())throw Error('Accesso richiesto');
  return authorized('/functions/v1/tm-ai-postmatch',{method:'POST',body:{fixtureId,mode,force}});
 }
+
+/** Read a document transiently; no upload to Storage. */
+export async function readCallupSheet(matchId,file){
+ if(!hasSession())throw Error('Accesso richiesto');
+ const mime=file?.type||(/\.pdf$/i.test(file?.name||'')?'application/pdf':/\.png$/i.test(file?.name||'')?'image/png':/\.webp$/i.test(file?.name||'')?'image/webp':/\.jpe?g$/i.test(file?.name||'')?'image/jpeg':'');
+ if(!['application/pdf','image/jpeg','image/png','image/webp'].includes(mime))throw Error('Usa un PDF, JPG, PNG o WebP');
+ if(!file.size||file.size>5*1024*1024)throw Error('Dimensione massima 5 MB');
+ const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(Error('File non leggibile'));reader.readAsDataURL(file)});
+ return authorized('/functions/v1/tm-callup-sheet',{method:'POST',body:{matchId,mime,data}});
+}
