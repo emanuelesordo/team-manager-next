@@ -324,6 +324,7 @@ export async function postmatchAIReport(fixtureId,mode='read',force=false){
 /** Read a document transiently; no upload to Storage. */
 export async function readCallupSheet(matchId,file){
  if(!hasSession())throw Error('Accesso richiesto');
+ if(typeof file==='string'){const text=file.trim();if(!text||text.length>40000)throw Error('Incolla una distinta di massimo 40.000 caratteri');return authorized('/functions/v1/tm-callup-sheet',{method:'POST',body:{matchId,text}})}
  const mime=file?.type||(/\.pdf$/i.test(file?.name||'')?'application/pdf':/\.png$/i.test(file?.name||'')?'image/png':/\.webp$/i.test(file?.name||'')?'image/webp':/\.jpe?g$/i.test(file?.name||'')?'image/jpeg':'');
  if(!['application/pdf','image/jpeg','image/png','image/webp'].includes(mime))throw Error('Usa un PDF, JPG, PNG o WebP');
  if(!file.size||file.size>5*1024*1024)throw Error('Dimensione massima 5 MB');
