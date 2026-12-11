@@ -47,7 +47,43 @@ function renderConfirmation(output,roster,included,matchId,numbers=null){
  const submit=document.createElement('button');submit.type='button';submit.className='staff-submit';submit.dataset.callupImportAction='save';submit.dataset.included=JSON.stringify([...included]);submit.dataset.matchId=matchId;if(numbers)submit.dataset.sheetNumbers=JSON.stringify(numbers);submit.textContent='Conferma e salva convocazioni';output.append(submit);
 }
 
+const pastedSheets=new WeakMap();
+const pasteTypes=['application/pdf','image/jpeg','image/png','image/webp'];
+const setPasteStatus=(panel,message)=>{const el=panel.querySelector('[data-callup-paste-status]');if(el)el.textContent=message};
+function clearSheet(panel){
+ pastedSheets.delete(panel);
+ const input=panel.querySelector('[data-callup-sheet]'),area=panel.querySelector('[data-callup-sheet-paste]');
+ if(input)input.value='';if(area)area.value='';
+ setPasteStatus(panel,'');
+}
+function storePastedFile(panel,file){
+ if(!pasteTypes.includes(file.type)||!file.size||file.size>5*1024*1024)throw Error('Usa PDF, JPG, PNG o WebP fino a 5 MB');
+ clearSheet(panel);pastedSheets.set(panel,file);
+ setPasteStatus(panel,'Distinta incollata: '+(file.type==='application/pdf'?'PDF':'immagine')+' · '+Math.ceil(file.size/1024)+' KB');
+ panel.querySelector('[data-callup-preview]')?.replaceChildren();
+}
 export function installCallupMessageImport(getContext){
+ document.addEventListener('paste',e=>{
+  const area=e.target.closest?.('[data-callup-sheet-paste]');if(!area)return;
+  const panel=area.closest('details');if(!panel)return;
+  const file=Array.from(e.clipboardData?.files||[]).find(f=>pasteTypes.includes(f.type))||Array.from(e.clipboardData?.items||[]).find(i=>i.kind==='file'&&pasteTypes.includes(i.type))?.getAsFile();
+  if(file){e.preventDefault();try{storePastedFile(panel,file)}catch(err){setPasteStatus(panel,err.message)}return}
+  if(Array.from(e.clipboardData?.items||[]).some(i=>i.kind==='file')){e.preventDefault();setPasteStatus(panel,'Formato non supportato. Usa PDF, JPG, PNG o WebP.');return}
+  pastedSheets.delete(panel);const input=panel.querySelector('[data-callup-sheet]');if(input)input.value='';
+  setPasteStatus(panel,'');panel.querySelector('[data-callup-preview]')?.replaceChildren();
+ });
+ document.addEventListener('input',e=>{
+  const area=e.target.closest?.('[data-callup-sheet-paste]');if(!area)return;
+  const panel=area.closest('details');if(!panel)return;
+  pastedSheets.delete(panel);const input=panel.querySelector('[data-callup-sheet]');if(input)input.value='';
+  setPasteStatus(panel,area.value.trim()?'Testo pronto per l’analisi':'');panel.querySelector('[data-callup-preview]')?.replaceChildren();
+ });
+ document.addEventListener('change',e=>{
+  const input=e.target.closest?.('[data-callup-sheet]');if(!input?.files?.length)return;
+  const panel=input.closest('details');if(!panel)return;
+  pastedSheets.delete(panel);const area=panel.querySelector('[data-callup-sheet-paste]');if(area)area.value='';
+  setPasteStatus(panel,'');panel.querySelector('[data-callup-preview]')?.replaceChildren();
+ });
  document.addEventListener('click',async e=>{
   const button=e.target.closest('[data-callup-import-action]');if(!button)return;
   const ctx=getContext();
@@ -63,15 +99,29 @@ export function installCallupMessageImport(getContext){
   const action=button.dataset.callupImportAction;
   const sheetMode=action.startsWith('sheet-')||(action==='save'&&Boolean(button.dataset.sheetNumbers));
   if(!match||!(sheetMode?['scheduled','finished'].includes(match.status):match.status==='scheduled')){output.textContent=sheetMode?'Importazione da distinta consentita prima o dopo la partita, non durante.':'Importazione da messaggio consentita solo prima della partita.';return}
-  if(button.dataset.callupImportAction==='sheet-preview'){
-   const fileInput=button.closest('details').querySelector('[data-callup-sheet]');
-   const file=fileInput?.files?.[0];
-   if(!file){output.textContent='Seleziona una distinta PDF o immagine.';return}
+  const panel=button.closest('details');
+  if(action==='sheet-clear'){clearSheet(panel);output.replaceChildren();return}
+  if(action==='sheet-paste'){
+   const area=panel.querySelector('[data-callup-sheet-paste]');
+   try{
+    if(navigator.clipboard?.read){
+     const items=await navigator.clipboard.read();
+     if(!panel.isConnected)return;
+     for(const item of items){const type=item.types.find(t=>pasteTypes.includes(t));if(type){storePastedFile(panel,await item.getType(type));return}}
+     for(const item of items){if(item.types.includes('text/plain')){const value=await (await item.getType('text/plain')).text();if(value.trim()){clearSheet(panel);area.value=value;setPasteStatus(panel,'Testo pronto per l’analisi');output.replaceChildren();return}}}
+    }else if(navigator.clipboard?.readText){const value=await navigator.clipboard.readText();if(value.trim()&&panel.isConnected){clearSheet(panel);area.value=value;setPasteStatus(panel,'Testo pronto per l’analisi');output.replaceChildren();return}}
+   }catch{}
+   if(panel.isConnected){area.focus();setPasteStatus(panel,'Tieni premuto nel campo e scegli Incolla. Se WhatsApp non copia il PDF negli appunti, usa Condividi o Carica distinta.')}
+   return;
+  }
+  if(action==='sheet-preview'){
+   const file=panel.querySelector('[data-callup-sheet]')?.files?.[0]||pastedSheets.get(panel)||panel.querySelector('[data-callup-sheet-paste]')?.value.trim();
+   if(!file){output.textContent='Carica o incolla una distinta PDF, immagine o testo.';return}
    const matchId=form.dataset.callupMatch,fixture=ctx.resolveMatch().fixture,team=ctx.state.base?.team;
    button.disabled=true;output.textContent='Lettura della distinta in corso…';
    try{const doc=await readCallupSheet(matchId,file);if(!output.isConnected||ctx.resolveMatch().operational?.id!==matchId)return;sheetPreview(doc,fixture,team,roster,output,matchId)}
    catch(error){output.textContent=error.message}
-   finally{fileInput.value='';button.disabled=false}
+   finally{clearSheet(panel);button.disabled=false}
    return;
   }
   if(button.dataset.callupImportAction==='sheet-review'){
