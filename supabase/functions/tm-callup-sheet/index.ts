@@ -18,7 +18,7 @@ Deno.serve(async(req:Request)=>{
  if(!/^[0-9a-f-]{36}$/i.test(input.matchId||'')||!['application/pdf','image/jpeg','image/png','image/webp'].includes(input.mime)||typeof input.data!=='string'||input.data.length>7000000||!input.data.length||!/^[A-Za-z0-9+/]+={0,2}$/.test(input.data))return reply({error:'Documento non valido o superiore a 5 MB'},400);
  const [m,roles,profiles]=await Promise.all([rows('app_matches',{id:'eq.'+input.matchId,select:'id,season_id,status',limit:'1'}),rows('app_user_roles',{user_id:'eq.'+user.id,role:'in.(admin,manager,coach,player)',select:'role'}),rows('profiles',{id:'eq.'+user.id,is_active:'eq.true',select:'id'})]);
  if(!roles.length||!profiles.length)return reply({error:'Accesso non autorizzato'},403);
- if(!m.length||m[0].status!=='scheduled')return reply({error:'Partita non disponibile'},409);
+ if(!m.length||!['scheduled','finished'].includes(m[0].status))return reply({error:'Partita non disponibile'},409);
  const season=await rows('app_seasons',{id:'eq.'+m[0].season_id,select:'team_id'});
  if(!season.length)return reply({error:'Stagione non disponibile'},404);
  const [members,admins]=await Promise.all([rows('team_members',{team_id:'eq.'+season[0].team_id,profile_id:'eq.'+user.id,is_active:'eq.true',select:'id'}),rows('platform_user_roles',{profile_id:'eq.'+user.id,active:'eq.true',role_code:'eq.platform_super_admin',select:'role_code'})]);
